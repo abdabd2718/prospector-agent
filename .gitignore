@@ -21,6 +21,7 @@ data/Prospector_KRA.xlsx
 data/scans/
 data/radar/
 data/settings_backups/
+data/users/*/settings_backups/
 
 # Keys and secrets
 *.pem

@@ -366,6 +366,27 @@ class TestWebApp(Sandbox):
         self.assertIn("robotics", cfg["exclude"])
         self.assertTrue(any(w["name"] == "Fee tables" for w in cfg["work"]))
 
+    def test_soft_login_uses_per_user_settings(self):
+        import users as U
+        U.seed_demo(self.tmp, pin="demo", archive_shared=False)
+        self.assertTrue(self.client.get("/api/auth/users").json()["enabled"])
+        self.assertEqual(self.client.get("/api/settings").status_code, 401)
+        bad = self.client.post("/api/auth/login", json={"user_id": "ekta", "pin": "nope"})
+        self.assertEqual(bad.status_code, 401)
+        ok = self.client.post("/api/auth/login", json={"user_id": "ekta", "pin": "demo"})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        self.assertEqual(ok.json()["user"]["name"], "Ekta")
+        ekta = self.client.get("/api/settings").json()
+        self.assertIn("private equity", [t["topic"] for t in ekta["topics"]])
+        self.assertTrue(any(w["name"] == "PE valuation" for w in ekta["work"]))
+        self.client.post("/api/auth/logout")
+        ab = self.client.post("/api/auth/login", json={"user_id": "abhiram", "pin": "demo"})
+        self.assertEqual(ab.status_code, 200)
+        mine = self.client.get("/api/settings").json()
+        self.assertIn("llm", [t["topic"] for t in mine["topics"]])
+        self.assertTrue(any(w["name"] == "Code optimization" for w in mine["work"]))
+        self.assertNotIn("private equity", [t["topic"] for t in mine["topics"]])
+
     def edited_copy(self, edit):
         r = self.client.get("/api/settings/download")
         self.assertTrue(r.content.startswith(b"PK"))

@@ -126,7 +126,7 @@ PILOT_COLS = ["Quarter", "arXiv ID", "Title", "Owner", "Plan", "Picked on", "Out
               "Metric", "Result on"]
 
 
-def load_config():
+def load_config(settings_file=None):
     cfg = dict(DEFAULT_CONFIG)
     if os.path.exists(CONFIG):
         with open(CONFIG) as f:
@@ -134,9 +134,15 @@ def load_config():
         if "categories" in user and "areas" not in user:  # older config: one q-fin feed
             user["areas"] = [{"name": "Quant", "categories": user.pop("categories"), "max_results": 400}]
         cfg.update(user)
-    if os.path.exists(SETTINGS):
-        cfg.update(read_settings(SETTINGS, cfg))
+    path = settings_file or SETTINGS
+    if os.path.exists(path):
+        cfg.update(read_settings(path, cfg))
     return cfg
+
+
+def settings_backup_path(settings_file=None):
+    root = os.path.dirname(os.path.abspath(settings_file or SETTINGS))
+    return os.path.join(root, "settings_backups", f"interests_{datetime.now():%Y%m%d_%H%M%S_%f}.xlsx")
 
 
 def read_settings(path, cfg):
@@ -1119,17 +1125,18 @@ def rows_from_excel(path, cfg):
     return rows
 
 
-def apply_rows(rows):
+def apply_rows(rows, settings_file=None):
     """Back up interests.xlsx, append the rows, and put the file back if it no longer passes the checks.
     Returns (added, backup path); raises ValueError with the reason when the rows were refused."""
-    backup = os.path.join(HERE, "settings_backups", f"interests_{datetime.now():%Y%m%d_%H%M%S_%f}.xlsx")
+    path = settings_file or SETTINGS
+    backup = settings_backup_path(path)
     os.makedirs(os.path.dirname(backup), exist_ok=True)
-    shutil.copyfile(SETTINGS, backup)
-    added = add_to_settings(rows, SETTINGS)
+    shutil.copyfile(path, backup)
+    added = add_to_settings(rows, path)
     try:
-        load_config()
+        load_config(path)
     except SystemExit as e:
-        shutil.copyfile(backup, SETTINGS)
+        shutil.copyfile(backup, path)
         raise ValueError(f"The new rows did not pass the checks, so interests.xlsx was put back as it was. {e}")
     return added, backup
 
@@ -1138,13 +1145,14 @@ def _cell(v, n=300):
     return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
 
 
-def editable_settings():
+def editable_settings(settings_file=None):
     """Current Topics / Our work / My tasks / Skip for the Edit Work UI (every task row, not only recent)."""
-    if not os.path.exists(SETTINGS):
+    path = settings_file or SETTINGS
+    if not os.path.exists(path):
         raise ValueError("interests.xlsx is missing on the server")
-    cfg = load_config()
+    cfg = load_config(path)
     groups = list(cfg.get("radar_topics", {}))
-    sheets = pd.read_excel(SETTINGS, sheet_name=None, dtype=str)
+    sheets = pd.read_excel(path, sheet_name=None, dtype=str)
     names = {v: k for k, v in LEVELS.items()}
 
     def val(r, i):
@@ -1180,13 +1188,14 @@ def editable_settings():
     return {"groups": groups, "topics": topics, "work": work, "tasks": tasks, "skip": skip}
 
 
-def save_editable_settings(data):
+def save_editable_settings(data, settings_file=None):
     """Replace Topics / Our work / My tasks / Skip from the Edit Work UI. Backup first; restore on bad data."""
-    if not os.path.exists(SETTINGS):
+    path = settings_file or SETTINGS
+    if not os.path.exists(path):
         raise ValueError("interests.xlsx is missing on the server")
     if not isinstance(data, dict):
         raise ValueError("Settings payload must be an object")
-    cfg = load_config()
+    cfg = load_config(path)
     groups = list(cfg.get("radar_topics", {}))
     group_set = set(groups)
 
@@ -1250,12 +1259,12 @@ def save_editable_settings(data):
             skip_seen.add(word)
             skip.append([word])
 
-    backup = os.path.join(HERE, "settings_backups", f"interests_{datetime.now():%Y%m%d_%H%M%S_%f}.xlsx")
+    backup = settings_backup_path(path)
     os.makedirs(os.path.dirname(backup), exist_ok=True)
-    shutil.copyfile(SETTINGS, backup)
+    shutil.copyfile(path, backup)
 
     from openpyxl import load_workbook
-    wb = load_workbook(SETTINGS)
+    wb = load_workbook(path)
 
     def replace_sheet(name, header, rows):
         if name not in wb.sheetnames:
@@ -1272,11 +1281,11 @@ def save_editable_settings(data):
     replace_sheet("Our work", ["Short name", "What we do (one or two plain sentences)", "Radar group"], work)
     replace_sheet("My tasks", ["Date", "What I worked on or got stuck on (one or two plain sentences)"], tasks)
     replace_sheet("Skip", ["Skip papers that mention"], skip)
-    wb.save(SETTINGS)
+    wb.save(path)
     try:
-        load_config()
+        load_config(path)
     except SystemExit as e:
-        shutil.copyfile(backup, SETTINGS)
+        shutil.copyfile(backup, path)
         raise ValueError(f"Those settings did not pass the checks, so interests.xlsx was put back as it was. {e}")
     return {
         "backup": os.path.relpath(backup, HERE),

@@ -1,0 +1,16 @@
+{
+  "pin": "demo",
+  "users": [
+    {
+      "id": "ekta",
+      "name": "Ekta",
+      "role": "Quants / PE / Risk"
+    },
+    {
+      "id": "abhiram",
+      "name": "Abhiram",
+      "role": "LLM / Software / Code Optimization"
+    }
+  ],
+  "note": "Demo soft-login. Shared PIN for all users."
+}

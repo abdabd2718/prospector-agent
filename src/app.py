@@ -15,7 +15,11 @@ the app adds an API the page uses when served from here:
     POST /api/add/preview       {"text"}: what the local AI understood (topics, work, tasks, skip); nothing saved
     POST /api/add               {"rows"}: checks the rows again, appends them to interests.xlsx (backup first) and,
                                 when something new was added, starts a paper search with the updated interests
-    GET  /api/settings          editable settings for the Edit Work modal (work, topics, tasks, skip)
+    GET  /api/auth/users        demo users (id, name, role) when multi-user is enabled
+    GET  /api/auth/me           current signed-in user, or null
+    POST /api/auth/login        {"user_id","pin"} -> sets session cookie
+    POST /api/auth/logout       clears session cookie
+    GET  /api/settings          editable settings for the Edit Work modal (per-user when logged in)
     PUT  /api/settings          replace those settings from the modal (backup first; optional scan)
     GET  /api/settings/download the current interests.xlsx (kept for backup / offline edits)
     POST /api/settings/upload   a filled copy (raw .xlsx body): NEW rows are added; kept for compatibility
@@ -25,8 +29,8 @@ the app adds an API the page uses when served from here:
     POST /api/run               start a scan (only with the X-Admin-Token header = PROSPECTOR_ADMIN_TOKEN)
     GET  /api/run               status of the last scan started from here
 
-Votes are kept in data/votes.json and counted by `prospector.py quality`. Voters type their name; there is
-no login, so keep it on the company network.
+Votes are kept in data/votes.json. With demo users enabled, Edit Work / Tell Prospector use each user's
+own interests; the radar page stays shared.
 """
 import glob
 import json
@@ -40,7 +44,7 @@ import threading
 from datetime import datetime
 
 import pandas as pd
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -49,6 +53,7 @@ HOME = os.environ.get("PROSPECTOR_DATA") or os.path.join(os.path.dirname(CODE), 
 sys.path.insert(0, CODE)
 import prospector  # noqa: E402  (settings: understand, check and append rows)
 import ask_agent  # noqa: E402  (the agent: one question -> search, check, decide, repeat)
+import users as users_mod  # noqa: E402
 MONTH = re.compile(r"^\d{4}-\d{2}$")
 ARXIV_ID = re.compile(r"^\d{4}\.\d{4,5}$")
 _lock = threading.Lock()
@@ -56,6 +61,30 @@ _ask_lock = threading.Lock()   # one question at a time: the local AI answers on
 _run = {"state": "idle"}
 
 app = FastAPI(title="Research Radar", docs_url="/api/docs", redoc_url=None)
+
+
+def current_user(request: Request):
+    if not users_mod.auth_enabled(HOME):
+        return None
+    return users_mod.verify_token(request.cookies.get(users_mod.COOKIE), HOME)
+
+
+def require_user(request: Request):
+    """When users.json exists, settings / tell / ask need a signed-in user."""
+    if not users_mod.auth_enabled(HOME):
+        return None
+    user = current_user(request)
+    if not user:
+        raise HTTPException(401, "Please sign in")
+    return user
+
+
+def settings_for(request: Request):
+    """Path to the interests.xlsx used for Edit Work / Tell Prospector."""
+    user = require_user(request)
+    if user:
+        return users_mod.user_settings_path(user["id"], HOME)
+    return prospector.SETTINGS
 
 
 def votes_file():
@@ -173,16 +202,49 @@ def api_vote(v: Vote):
     return {"month": v.month, "votes": month}
 
 
+class LoginBody(BaseModel):
+    user_id: str = Field(min_length=1, max_length=40)
+    pin: str = Field(default="", max_length=40)
+
+
+@app.get("/api/auth/users")
+def api_auth_users():
+    return {"enabled": users_mod.auth_enabled(HOME), "users": users_mod.public_users(HOME)}
+
+
+@app.get("/api/auth/me")
+def api_auth_me(request: Request):
+    user = current_user(request)
+    return {"user": user, "enabled": users_mod.auth_enabled(HOME)}
+
+
+@app.post("/api/auth/login")
+def api_auth_login(body: LoginBody, response: Response):
+    try:
+        user, token = users_mod.login(body.user_id.strip().lower(), body.pin, HOME)
+    except ValueError as e:
+        raise HTTPException(401, str(e))
+    response.set_cookie(users_mod.COOKIE, token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14)
+    return {"user": user}
+
+
+@app.post("/api/auth/logout")
+def api_auth_logout(response: Response):
+    response.delete_cookie(users_mod.COOKIE)
+    return {"ok": True}
+
+
 class Message(BaseModel):
     text: str = Field(min_length=3, max_length=2000)
 
 
 @app.post("/api/add/preview")
-def api_add_preview(m: Message):
+def api_add_preview(m: Message, request: Request):
     """What the message would add. Nothing is written."""
-    if not os.path.exists(prospector.SETTINGS):
+    path = settings_for(request)
+    if not os.path.exists(path):
         raise HTTPException(409, "interests.xlsx is missing on the server")
-    rows = prospector.understand(m.text, prospector.load_config())
+    rows = prospector.understand(m.text, prospector.load_config(path))
     ai = rows is not None
     if not ai:   # no local AI: the message is kept as today's task
         rows = {"topics": [], "work": [], "tasks": [m.text.strip()[:300]], "skip": []}
@@ -194,28 +256,30 @@ class Rows(BaseModel):
 
 
 @app.post("/api/add")
-def api_add(r: Rows):
-    groups = list(prospector.load_config().get("radar_topics", {}))
+def api_add(r: Rows, request: Request):
+    path = settings_for(request)
+    groups = list(prospector.load_config(path).get("radar_topics", {}))
     rows = prospector.clean_rows(r.rows, groups)   # never trust what the browser sends back
     rows = {k: v[:20] for k, v in rows.items()}
     if not any(rows.values()):
         raise HTTPException(400, "Nothing to add")
     with _lock:
         try:
-            added, _ = prospector.apply_rows(rows)
+            added, _ = prospector.apply_rows(rows, path)
         except ValueError as e:
             raise HTTPException(400, str(e))
     n = sum(len(v) for k, v in added.items() if k != "already there")
-    searching = bool(n) and start_scan()   # something new: search papers with it; otherwise keep the page
+    # Personal interests should not rewrite the shared monthly radar in multi-user mode.
+    searching = bool(n) and (not users_mod.auth_enabled(HOME)) and start_scan()
     return {"added": n, "already_there": added["already there"], "searching": searching,
-            "scan_busy": bool(n) and not searching}
+            "scan_busy": bool(n) and not searching and not users_mod.auth_enabled(HOME)}
 
 
 @app.get("/api/settings")
-def api_settings_get():
-    """Editable team settings for the Edit Work modal (Our work, Topics, Tasks, Skip)."""
+def api_settings_get(request: Request):
+    """Editable settings for the Edit Work modal (Our work, Topics, Tasks, Skip)."""
     try:
-        return prospector.editable_settings()
+        return prospector.editable_settings(settings_for(request))
     except ValueError as e:
         raise HTTPException(404 if "missing" in str(e).lower() else 400, str(e))
 
@@ -225,33 +289,38 @@ class SettingsEdit(BaseModel):
     work: list = Field(default_factory=list)
     tasks: list = Field(default_factory=list)
     skip: list = Field(default_factory=list)
-    scan: bool = False   # optional: start a paper search after a successful save
+    scan: bool = False   # optional: start a paper search after a successful save (single-user only)
 
 
 @app.put("/api/settings")
-def api_settings_put(body: SettingsEdit):
+def api_settings_put(body: SettingsEdit, request: Request):
     """Replace editable settings from the Edit Work modal. Always backs up first."""
+    path = settings_for(request)
     with _lock:
         try:
             saved = prospector.save_editable_settings({
                 "topics": body.topics, "work": body.work, "tasks": body.tasks, "skip": body.skip,
-            })
+            }, path)
         except ValueError as e:
             raise HTTPException(400, str(e))
-    searching = bool(body.scan) and start_scan()
-    return {**saved, "searching": searching, "scan_busy": bool(body.scan) and not searching}
+    multi = users_mod.auth_enabled(HOME)
+    searching = bool(body.scan) and (not multi) and start_scan()
+    return {**saved, "searching": searching, "scan_busy": bool(body.scan) and not searching and not multi,
+            "personal": multi}
 
 
 @app.get("/api/settings/download")
-def api_settings_download():
-    if not os.path.exists(prospector.SETTINGS):
+def api_settings_download(request: Request):
+    path = settings_for(request)
+    if not os.path.exists(path):
         raise HTTPException(404, "interests.xlsx is missing on the server")
-    return FileResponse(prospector.SETTINGS, filename="Prospector settings.xlsx", headers={"Cache-Control": "no-store"},
+    return FileResponse(path, filename="Prospector settings.xlsx", headers={"Cache-Control": "no-store"},
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @app.post("/api/settings/upload")
 async def api_settings_upload(request: Request):
+    path = settings_for(request)
     body = await request.body()
     if not body:
         raise HTTPException(400, "No file received")
@@ -260,11 +329,11 @@ async def api_settings_upload(request: Request):
     if not body.startswith(b"PK"):   # .xlsx files are zip archives
         raise HTTPException(400, "Please upload the Excel file (.xlsx) you downloaded from this page")
     with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "upload.xlsx")
-        with open(path, "wb") as f:
+        up = os.path.join(tmp, "upload.xlsx")
+        with open(up, "wb") as f:
             f.write(body)
         try:
-            rows = prospector.rows_from_excel(path, prospector.load_config())
+            rows = prospector.rows_from_excel(up, prospector.load_config(path))
         except ValueError as e:
             raise HTTPException(400, str(e))
         except Exception:
@@ -272,13 +341,14 @@ async def api_settings_upload(request: Request):
                                      "Download it again and add your rows to it.")
     with _lock:
         try:
-            added, _ = prospector.apply_rows(rows)   # appends only the new rows; backup first
+            added, _ = prospector.apply_rows(rows, path)   # appends only the new rows; backup first
         except ValueError as e:
             raise HTTPException(400, str(e))
     n = sum(len(v) for k, v in added.items() if k != "already there")
-    searching = bool(n) and start_scan()
+    multi = users_mod.auth_enabled(HOME)
+    searching = bool(n) and (not multi) and start_scan()
     new = {k: len(v) for k, v in added.items() if k != "already there"}
-    return {"added": n, "new": new, "searching": searching, "scan_busy": bool(n) and not searching}
+    return {"added": n, "new": new, "searching": searching, "scan_busy": bool(n) and not searching and not multi}
 
 
 class Question(BaseModel):
@@ -286,7 +356,8 @@ class Question(BaseModel):
 
 
 @app.post("/api/ask")
-def api_ask(q: Question):
+def api_ask(q: Question, request: Request):
+    require_user(request)   # demo: show that Ask is available once signed in
     if not _ask_lock.acquire(timeout=1):
         raise HTTPException(409, "The agent is answering another question. Try again in a minute.")
     try:

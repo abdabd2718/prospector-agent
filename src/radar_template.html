@@ -225,6 +225,58 @@ section { padding-block: 34px; border-top: 1px solid var(--line); }
 .modal-foot button:disabled { opacity: .55; cursor: default; }
 body.modal-open { overflow: hidden; }
 
+/* Soft login */
+.user-chip {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  justify-content: flex-end; margin-top: 8px;
+}
+.user-chip .who {
+  font-size: 13px; color: var(--ink); background: var(--teal-soft); border-radius: 999px;
+  padding: 4px 10px; max-width: 100%;
+}
+.user-chip .who b { font-weight: 600; }
+.user-chip button {
+  font: inherit; font-size: 12.5px; border-radius: 999px; padding: 4px 10px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+}
+.login-root[hidden] { display: none !important; }
+.login-root {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+  padding: 20px;
+}
+.login-card {
+  position: relative; width: min(420px, 100%);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 16px; padding: 22px 22px 18px;
+  box-shadow: 0 24px 64px rgba(8, 16, 48, .28);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+}
+.login-card h2 { margin: 0; font-size: 24px; }
+.login-card > p { margin: 8px 0 16px; color: var(--muted); font-size: 14px; }
+.login-users { display: grid; gap: 8px; margin-bottom: 14px; }
+.login-users button {
+  font: inherit; text-align: left; border-radius: 10px; padding: 12px 14px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+}
+.login-users button[aria-pressed="true"] {
+  border-color: var(--teal); background: var(--teal-soft); box-shadow: inset 0 0 0 1px var(--teal);
+}
+.login-users .name { font-weight: 600; display: block; }
+.login-users .role { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.login-pin { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.login-pin label { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.login-pin input {
+  flex: 1 1 120px; min-width: 0; font: inherit; font-size: 15px; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+.login-pin button {
+  font: inherit; font-size: 14px; border-radius: 999px; padding: 8px 16px; cursor: pointer;
+  border: 1px solid var(--teal); background: var(--teal); color: var(--surface);
+}
+.login-msg { min-height: 1.3em; margin-top: 10px; font-size: 13.5px; color: var(--muted); }
+
 /* Radar */
 .radar-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: start; }
 .radar-box { position: relative; min-width: 0; }
@@ -345,6 +397,11 @@ footer p { margin: 0; }
       <div class="brand-meta">
         <div class="eyebrow">Decimal Point Analytics · Prospector Agent</div>
         <div class="eyebrow" style="margin-top:4px;text-transform:none;letter-spacing:.02em">Agent 09 · <span id="month-name"></span> · papers to <span id="to-date"></span> <select id="month-pick" aria-label="Show another month" hidden></select></div>
+        <div class="user-chip" id="user-chip" hidden>
+          <span class="who" id="user-who"></span>
+          <button type="button" id="user-switch">Switch user</button>
+          <button type="button" id="user-logout">Log out</button>
+        </div>
       </div>
     </div>
     <h1><span class="n" id="h-feed">1,262</span> papers read this month. Ten worth our time. <span class="one">One</span> to pilot.</h1>
@@ -451,6 +508,21 @@ footer p { margin: 0; }
   </footer>
 </div>
 
+<div class="login-root" id="login-gate" hidden>
+  <div class="modal-backdrop"></div>
+  <div class="login-card" role="dialog" aria-modal="true" aria-labelledby="login-h">
+    <h2 id="login-h">Sign in</h2>
+    <p>Demo soft login. Pick a person and enter the shared PIN to use their interests.</p>
+    <div class="login-users" id="login-users" role="listbox" aria-label="Users"></div>
+    <div class="login-pin">
+      <label for="login-pin">PIN</label>
+      <input id="login-pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="demo" maxlength="40">
+      <button type="button" id="login-go">Continue</button>
+    </div>
+    <div class="login-msg" id="login-msg" aria-live="polite"></div>
+  </div>
+</div>
+
 <div class="modal-root" id="edit-work" hidden>
   <div class="modal-backdrop" data-edit-close></div>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-work-h">
@@ -481,6 +553,7 @@ footer p { margin: 0; }
     </div>
   </div>
 </div>
+
 
 <script type="application/json" id="data">__DATA__</script>
 <script>
@@ -730,10 +803,14 @@ footer p { margin: 0; }
   document.addEventListener("click", async e => {
     const b = e.target.closest("[data-vote]"); if (!b || !canVote || busy) return;
     if (API && !me) {
-      const name = (window.prompt("Your name (shown next to your vote):") || "").trim().slice(0, 60);
-      if (!name) return;
-      me = name;
-      try { localStorage.setItem("prospector-voter", name); } catch (_) {}
+      if (window.__prospectorUser && window.__prospectorUser.name) {
+        me = window.__prospectorUser.name;
+      } else {
+        const name = (window.prompt("Your name (shown next to your vote):") || "").trim().slice(0, 60);
+        if (!name) return;
+        me = name;
+        try { localStorage.setItem("prospector-voter", name); } catch (_) {}
+      }
     }
     const id = b.dataset.vote;
     const mine = new Set(votes[me] || []);
@@ -800,6 +877,7 @@ footer p { margin: 0; }
         try {
           const r = await fetch(`${API}/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: q }) });
           const d = await r.json();
+          if (r.status === 401) { askM.textContent = "Sign in to ask the agent."; openLogin(); return; }
           if (!r.ok) throw new Error(d.detail || r.status);
           const steps = d.steps.map(s => `<li><span class="n">${s.n}</span><div>
               <b>${esc(TOOLNAME[s.tool] || s.tool)}</b>${s.words ? ` for <span class="mono">"${esc(s.words)}"</span>` : ""}
@@ -845,6 +923,66 @@ footer p { margin: 0; }
           } catch (_) {}
         }, 5000);
       };
+
+      // Soft login (demo multi-user)
+      const loginGate = document.getElementById("login-gate");
+      const loginUsers = document.getElementById("login-users");
+      const loginPin = document.getElementById("login-pin");
+      const loginGo = document.getElementById("login-go");
+      const loginMsg = document.getElementById("login-msg");
+      const userChip = document.getElementById("user-chip");
+      const userWho = document.getElementById("user-who");
+      let authEnabled = false, authUser = null, pickUserId = null, authUsers = [];
+      const showUserChip = () => {
+        window.__prospectorUser = authUser;
+        if (!authEnabled) { userChip.hidden = true; return; }
+        userChip.hidden = !authUser;
+        if (authUser) {
+          userWho.innerHTML = `Signed in as <b>${esc(authUser.name)}</b> · ${esc(authUser.role || "")}`;
+          me = authUser.name;
+          try { localStorage.setItem("prospector-voter", authUser.name); } catch (_) {}
+        }
+      };
+      const openLogin = () => {
+        loginMsg.textContent = "Shared demo PIN: demo";
+        loginPin.value = "demo";
+        loginUsers.innerHTML = authUsers.map(u =>
+          `<button type="button" role="option" data-uid="${esc(u.id)}" aria-pressed="${u.id === pickUserId ? "true" : "false"}">
+            <span class="name">${esc(u.name)}</span><span class="role">${esc(u.role || "")}</span></button>`).join("");
+        loginGate.hidden = false;
+        document.body.classList.add("modal-open");
+        (loginUsers.querySelector(`[data-uid="${pickUserId}"]`) || loginUsers.querySelector("button") || loginPin).focus();
+      };
+      const closeLogin = () => {
+        loginGate.hidden = true;
+        if (document.getElementById("edit-work").hidden) document.body.classList.remove("modal-open");
+      };
+      loginUsers.addEventListener("click", e => {
+        const b = e.target.closest("[data-uid]"); if (!b) return;
+        pickUserId = b.dataset.uid;
+        loginUsers.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+      });
+      const doLogin = async () => {
+        if (!pickUserId) { loginMsg.textContent = "Pick a person first."; return; }
+        loginGo.disabled = true; loginMsg.textContent = "Signing in…";
+        try {
+          const r = await fetch(`${API}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user_id: pickUserId, pin: loginPin.value }) });
+          const d = await r.json();
+          if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : r.status);
+          authUser = d.user; showUserChip(); closeLogin();
+          editMsg.textContent = `Signed in as ${authUser.name}. Edit Work now uses their interests.`;
+        } catch (e) { loginMsg.textContent = "Could not sign in: " + e.message; }
+        finally { loginGo.disabled = false; }
+      };
+      loginGo.addEventListener("click", doLogin);
+      loginPin.addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
+      document.getElementById("user-switch").addEventListener("click", openLogin);
+      document.getElementById("user-logout").addEventListener("click", async () => {
+        await fetch(`${API}/auth/logout`, { method: "POST" });
+        authUser = null; showUserChip(); openLogin();
+      });
+
       // Edit Work: glass modal with Our work / Topics / Tasks / Skip
       const editRoot = document.getElementById("edit-work");
       const editOpen = document.getElementById("edit-work-open");
@@ -910,17 +1048,20 @@ footer p { margin: 0; }
         if (editFocus) editFocus.focus();
       };
       const openEdit = async () => {
+        if (authEnabled && !authUser) { openLogin(); return; }
         editFocus = document.activeElement;
         editMsg.textContent = ""; editStatus.textContent = "Loading…";
         editOpen.disabled = true;
         try {
           const r = await fetch(`${API}/settings`);
           const d = await r.json();
+          if (r.status === 401) { openLogin(); return; }
           if (!r.ok) throw new Error(detail(d) || r.status);
           editData = d;
           renderEdit();
+          editSaveScan.hidden = !!authEnabled;   // personal interests do not rewrite the shared radar
           editRoot.hidden = false; document.body.classList.add("modal-open");
-          editStatus.textContent = "";
+          editStatus.textContent = authUser ? `Editing interests for ${authUser.name}` : "";
           editRoot.querySelector('[data-tab="work"]').focus();
         } catch (e) {
           editMsg.textContent = "Could not open settings: " + e.message;
@@ -976,6 +1117,8 @@ footer p { margin: 0; }
             waitAndReload(editMsg);
           } else if (scan && d.scan_busy) {
             editMsg.textContent = "Saved. A search is already running; the next one uses these settings.";
+          } else if (d.personal || authEnabled) {
+            editMsg.textContent = `Saved for ${authUser ? authUser.name : "you"} (${c.work || 0} work, ${c.topics || 0} topics, ${c.tasks || 0} tasks, ${c.skip || 0} skip).`;
           } else {
             editMsg.textContent = `Saved (${c.work || 0} work, ${c.topics || 0} topics, ${c.tasks || 0} tasks, ${c.skip || 0} skip). Next scan uses them.`;
           }
@@ -1011,14 +1154,33 @@ footer p { margin: 0; }
           const extra = d.already_there.length ? `; already there: ${d.already_there.join(", ")}` : "";
           addB.hidden = true; pending = null; txt.value = "";
           if (!d.added) { msg.textContent = `Nothing new${extra}, so the page stays as it is.`; return; }
+          if (authEnabled) { msg.textContent = `Added ${d.added} row(s) to your interests${extra}.`; return; }
           if (d.scan_busy) { msg.textContent = `Added ${d.added} row(s)${extra}. A search is already running; the next one uses them.`; return; }
-          msg.textContent = `Added ${d.added} row(s)${extra}. Searching for related papers (about a minute)…`;
-          waitAndReload(msg);
+          if (d.searching) {
+            msg.textContent = `Added ${d.added} row(s)${extra}. Searching for related papers (about a minute)…`;
+            waitAndReload(msg);
+          } else {
+            msg.textContent = `Added ${d.added} row(s)${extra}.`;
+          }
         } catch (e) { msg.textContent = "Not added: " + e.message; }
         finally { addB.disabled = false; }
       });
       canVote = true;
       try { me = localStorage.getItem("prospector-voter"); } catch (_) {}
+      // Boot soft-login when users.json is present
+      (async () => {
+        try {
+          const u = await (await fetch(`${API}/auth/users`)).json();
+          authEnabled = !!u.enabled;
+          authUsers = u.users || [];
+          if (!authEnabled) return;
+          pickUserId = (authUsers[0] || {}).id || null;
+          const meResp = await (await fetch(`${API}/auth/me`)).json();
+          authUser = meResp.user || null;
+          showUserChip();
+          if (!authUser) openLogin();
+        } catch (_) {}
+      })();
       const load = async () => {
         try {
           const r = await fetch(`${API}/votes?month=${encodeURIComponent(D.month)}`);
