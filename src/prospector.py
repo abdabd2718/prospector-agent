@@ -61,9 +61,13 @@ POOL = os.path.join(HERE, "papers_pool.jsonl")     # every downloaded paper with
 ASK_LOG = os.path.join(HERE, "scans", "ask_log.csv")  # one line per question asked: steps taken, papers found
 POOL_KEYS = ("arXiv ID", "Title", "Abstract", "Published", "Categories", "Link")
 SHARED_NAME = "AI Research Radar.html"   # fixed name in the share folder, so a shared link always shows the latest
-TASK_DAYS = 31       # tasks logged on the "My tasks" sheet in the last 31 days steer the monthly scan
+SCAN_DAYS = 7        # default lookback for a plain weekly scan
+TASK_DAYS = 14       # tasks logged on the "My tasks" sheet in the last 14 days steer the weekly scan
 MAX_PER_WORK = 2     # at most 2 shortlisted papers per area that sit closest to the same Our work row or task
-MIN_PAPERS = 20      # an area returning fewer papers than this (or under half of last month) gets a warning
+MIN_PAPERS = 20      # an area returning fewer papers than this (or under half of last period) gets a warning
+PERIOD_WEEK = re.compile(r"^\d{4}-W\d{2}$")   # ISO week id, e.g. 2026-W50
+PERIOD_MONTH = re.compile(r"^\d{4}-\d{2}$")   # legacy calendar month id, e.g. 2026-10
+PERIOD_RE = re.compile(r"^(?:\d{4}-W\d{2}|\d{4}-\d{2})$")
 # "Meaning" = percentile (0-100) of a paper's closeness to our work among this scan's papers. Raw cosine values
 # from nomic-embed-text sit in a narrow band (Nov 2026: 5th-99th percentile 0.64-0.76), so a rank is steadier
 # than a fixed cut. Only the top 3% count as a match without any keyword: below that, no-keyword papers were
@@ -352,11 +356,49 @@ def ssl_context():
         return ssl.create_default_context()
 
 
+def current_period(when=None):
+    """ISO week id for a date (default: today), e.g. 2026-W50."""
+    when = when or datetime.now()
+    return when.strftime("%G-W%V")
+
+
+def period_from_date(day):
+    """Calendar day string or date -> ISO week id."""
+    if isinstance(day, str):
+        day = datetime.strptime(day[:10], "%Y-%m-%d")
+    return current_period(day)
+
+
 def month_range(month):
     """'2026-10' -> (1 Oct 2026, 31 Oct 2026)."""
     start = datetime.strptime(month + "-01", "%Y-%m-%d")
     end = (start + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     return start, end
+
+
+def week_range(period):
+    """'2026-W50' -> (Mon, Sun) of that ISO week."""
+    start = datetime.strptime(period + "-1", "%G-W%V-%u")
+    return start, start + timedelta(days=6)
+
+
+def period_range(period):
+    """Week or legacy month id -> (start, end) dates inclusive."""
+    if PERIOD_WEEK.match(period or ""):
+        return week_range(period)
+    if PERIOD_MONTH.match(period or ""):
+        return month_range(period)
+    raise ValueError(f"Period looks like 2026-W50 (or legacy 2026-10), got {period!r}")
+
+
+def period_label(period):
+    """Short human label for the radar page."""
+    if PERIOD_WEEK.match(period or ""):
+        start, end = week_range(period)
+        return f"Week {int(period[-2:])}, {period[:4]} ({start:%d %b}–{end:%d %b})"
+    if PERIOD_MONTH.match(period or ""):
+        return datetime.strptime(period + "-01", "%Y-%m-%d").strftime("%B %Y")
+    return period or "weekly scan"
 
 
 def area_query(area, days, start=None, end=None):
@@ -540,10 +582,12 @@ def md_escape(s):
 def cmd_scan(a):
     started = time.time()
     cfg = load_config()
-    a.days = a.days or 30   # a plain scan: the last 30 days, named by the month it runs in
-    if a.month and not re.fullmatch(r"\d{4}-\d{2}", a.month):
-        sys.exit("--month looks like 2026-10")
-    span = month_range(a.month) if a.month else None   # a calendar month instead of the last N days
+    a.days = a.days or SCAN_DAYS   # a plain scan: the last 7 days, named by the ISO week it runs in
+    # --week is the weekly product; --month remains as a legacy calendar-month override
+    period_id = getattr(a, "week", None) or a.month
+    if period_id and not PERIOD_RE.match(period_id):
+        sys.exit("--week looks like 2026-W50 (or legacy --month 2026-10)")
+    span = period_range(period_id) if period_id else None
     if a.feed:
         with open(a.feed, "rb") as f:
             papers = parse(f.read())
@@ -564,15 +608,18 @@ def cmd_scan(a):
     save_pool(papers)   # kept with abstracts, so the Ask agent can search every paper downloaded so far
     newest = max(datetime.strptime(p["Published"], "%Y-%m-%d") for p in papers)
     since = span[0] if span else newest - timedelta(days=a.days)
-    this_month = a.month or datetime.now().strftime("%Y-%m")
-    period = f"{span[0]:%B %Y}" if span else f"the last {a.days} days"
+    this_month = period_id or current_period(newest)   # stamp + votes key (week id; column still named Month)
+    period = period_label(this_month) if span else f"the last {a.days} days"
     log = read_csv(SEEN) if os.path.exists(SEEN) else pd.DataFrame(columns=["arXiv ID", "First seen", "Month"])
-    if "Month" not in log.columns:  # older log: the month a paper was first shown = the month it was first seen
-        log["Month"] = log["First seen"].str[:7]
+    if "Month" not in log.columns:  # older log: period first shown = week (or month) of First seen
+        log["Month"] = log["First seen"].map(lambda d: period_from_date(d) if d else "")
     known = set(log["arXiv ID"])
-    # skip only papers shown in an EARLIER month: re-running in the same month rebuilds the same shortlist.
-    # A plain scan goes by the date a paper was first seen; a --month scan by the month it was shown in.
-    shown = log["Month"].replace("", "9999") if a.month else log["First seen"].str[:7]
+    # skip only papers shown in an EARLIER period: re-running in the same week rebuilds the same shortlist.
+    # A plain scan goes by the week of First seen; a --week/--month scan by the stamped period.
+    if period_id:
+        shown = log["Month"].replace("", "9999")
+    else:
+        shown = log["First seen"].map(lambda d: period_from_date(d) if d else "9999")
     seen = set(log.loc[shown < this_month, "arXiv ID"])
     fresh = [p for p in papers if datetime.strptime(p["Published"], "%Y-%m-%d") >= since and
              (a.include_seen or p["arXiv ID"] not in seen)]
@@ -580,7 +627,7 @@ def cmd_scan(a):
     for p in fresh:
         p["Keyword score"], p["Matched"] = score(p, cfg, newest)
     areas = list(dict.fromkeys(p["Area"] for p in papers))
-    targets = cfg.get("work", []) + cfg.get("tasks", [])   # long-term work + this month's tasks
+    targets = cfg.get("work", []) + cfg.get("tasks", [])   # long-term work + recent tasks
     sem = None if a.no_meaning else meaning(fresh, targets)
     w = cfg.get("meaning_weight", 50) / 100 if sem else 0.0
     for ar in areas:  # final score 0-100, normalised per area so each area's top papers are comparable
@@ -607,7 +654,7 @@ def cmd_scan(a):
         p.update({"What it is": n.get("what", ""), "Use for us": n.get("use_for_us", ""),
                   "Data needed": n.get("data_needed", ""), "Effort": n.get("effort", "")})
 
-    stamp = this_month  # files are named by the month the scan ran
+    stamp = this_month  # files are named by the week (or legacy month) the scan ran
     out = a.out or os.path.join(HERE, "scans", f"Prospector_{stamp}")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     cols = ["Area", "Score", "arXiv ID", "Title", "Published", "Matched", "What it is", "Use for us", "Data needed",
@@ -939,7 +986,11 @@ def quality():
             problems.append("votes.xlsx needs the columns Month and Card")
         else:
             for i, r in v.dropna(subset=["month", "card"]).iterrows():
-                month = r["month"].strftime("%Y-%m") if hasattr(r["month"], "strftime") else str(r["month"]).strip()[:7]
+                if hasattr(r["month"], "strftime"):
+                    month = period_from_date(r["month"])
+                else:
+                    raw = str(r["month"]).strip()
+                    month = raw if PERIOD_RE.match(raw) else raw[:7]
                 try:
                     card = int(float(r["card"]))
                 except ValueError:
@@ -1335,7 +1386,7 @@ def cmd_add(a):
         print("The next scan uses them. To fetch papers now: python prospector.py scan")
         return 0
     print("\nSearching for papers with the updated interests...")
-    return cmd_scan(argparse.Namespace(feed=None, days=None, month=None, top=5, include_seen=False,
+    return cmd_scan(argparse.Namespace(feed=None, days=None, week=None, month=None, top=5, include_seen=False,
                                        no_model=False, no_meaning=False, out=None))
 
 
@@ -1381,14 +1432,15 @@ def cmd_report(a):
 
 
 def main():
-    p = argparse.ArgumentParser(description="New-Technique Prospector: monthly paper scan, quarterly pilot")
+    p = argparse.ArgumentParser(description="New-Technique Prospector: weekly paper scan, quarterly pilot")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("scan", help="scan recent arXiv papers and shortlist")
-    s.add_argument("--days", type=int, help="days to look back (default 30)")
-    s.add_argument("--month", help="scan one calendar month instead, e.g. 2026-10")
+    s.add_argument("--days", type=int, help=f"days to look back (default {SCAN_DAYS})")
+    s.add_argument("--week", help="scan one ISO week instead, e.g. 2026-W50")
+    s.add_argument("--month", help="legacy: scan one calendar month instead, e.g. 2026-10")
     s.add_argument("--top", type=int, default=5, help="papers per area")
     s.add_argument("--feed", help="saved arXiv Atom XML instead of fetching")
-    s.add_argument("--include-seen", action="store_true", help="also rank papers shown in earlier months")
+    s.add_argument("--include-seen", action="store_true", help="also rank papers shown in earlier weeks")
     s.add_argument("--no-model", action="store_true")
     s.add_argument("--no-meaning", action="store_true", help="rank by keywords only (no embeddings)")
     s.add_argument("--out", help="output base name")

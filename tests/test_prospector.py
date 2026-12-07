@@ -53,7 +53,7 @@ def run_of(out):
 
 
 def scan_args(out, **kw):
-    a = dict(feed=FEED, days=30, month=None, top=5, include_seen=False, no_model=True, no_meaning=False, out=out)
+    a = dict(feed=FEED, days=7, month=None, week=None, top=5, include_seen=False, no_model=True, no_meaning=False, out=out)
     a.update(kw)
     return argparse.Namespace(**a)
 
@@ -228,6 +228,16 @@ class TestMonth(Sandbox):
         start, end = P.month_range("2026-10")
         self.assertEqual((start.day, end.day, end.month), (1, 31, 10))
         self.assertEqual(P.month_range("2026-02")[1].day, 28)
+
+    def test_week_range_covers_the_iso_week(self):
+        start, end = P.week_range("2026-W44")
+        self.assertEqual(start.isocalendar()[1], 44)
+        self.assertEqual((end - start).days, 6)
+        self.assertEqual(P.current_period(start), "2026-W44")
+
+    def test_week_scan_is_saved_under_that_week(self):
+        out = self.scan("Prospector_2026-W44", week="2026-W44")
+        self.assertEqual(json.loads(read(out + ".json"))["month"], "2026-W44")
 
     def test_month_scan_is_saved_under_that_month(self):
         out = self.scan("Prospector_2026-10", month="2026-10")
@@ -443,6 +453,7 @@ class TestWebApp(Sandbox):
         self.assertEqual(self.client.post("/api/settings/upload", content=b"not excel").status_code, 400)
 
     def test_missing_month_and_scan_without_token(self):
+        self.assertEqual(self.client.get("/week/2001-W01").status_code, 404)
         self.assertEqual(self.client.get("/month/2001-01").status_code, 404)
         self.assertEqual(self.client.post("/api/run").status_code, 403)
 

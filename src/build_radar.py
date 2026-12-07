@@ -1,7 +1,7 @@
 """
 Radar page builder (Agent 9)
 
-Turns the latest monthly scan into the shared Research Radar page: every matched paper as a dot by topic and
+Turns the latest weekly scan into the shared Research Radar page: every matched paper as a dot by topic and
 score, the shortlist with notes, this quarter's pilot and the KRA count. `prospector.py scan` runs this
 automatically; run it by hand after `pick` or `result` so the page shows the new pilot status.
 
@@ -16,6 +16,7 @@ import base64
 import glob
 import json
 import os
+import re
 import sys
 from collections import Counter
 from datetime import datetime
@@ -36,6 +37,12 @@ DEFAULT_TOPICS = {   # radar slices: keyword lists matched against each paper's 
                        "transaction cost"],
     "Risk & Valuation": ["risk", "volatility", "valuation", "private equity", "credit", "portfolio", "financial"],
 }
+
+
+def _period_from_scan_name(scan):
+    base = os.path.splitext(os.path.basename(scan))[0]  # Prospector_2026-W50
+    m = re.match(r"^Prospector_((?:\d{4}-W\d{2}|\d{4}-\d{2}))$", base)
+    return m.group(1) if m else base[len("Prospector_"):]
 
 
 def latest_scan():
@@ -114,7 +121,7 @@ def build(scan=None, out=OUT):
         "to": summary.get("to") or max((p[5] for p in pts), default=today.strftime("%Y-%m-%d")),
         "quarter": quarter, "year": today.year, "pilot": pilot, "adopted": adopted,
         "voteForm": cfg.get("vote_form", ""), "run": summary.get("run"),
-        "month": summary.get("month") or os.path.basename(scan)[len("Prospector_"):len("Prospector_") + 7],
+        "month": summary.get("month") or _period_from_scan_name(scan),
     }
     with open(TEMPLATE) as f:
         html = f.read()
@@ -138,7 +145,7 @@ def build(scan=None, out=OUT):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Build the Research Radar page from a monthly scan")
+    ap = argparse.ArgumentParser(description="Build the Research Radar page from a weekly scan")
     ap.add_argument("--scan", help="scan .xlsx (default: latest in scans/)")
     ap.add_argument("--out", default=OUT)
     a = ap.parse_args()

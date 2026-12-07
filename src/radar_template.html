@@ -396,7 +396,7 @@ footer p { margin: 0; }
       </a>
       <div class="brand-meta">
         <div class="eyebrow">Decimal Point Analytics · Prospector Agent</div>
-        <div class="eyebrow" style="margin-top:4px;text-transform:none;letter-spacing:.02em">Agent 09 · <span id="month-name"></span> · papers to <span id="to-date"></span> <select id="month-pick" aria-label="Show another month" hidden></select></div>
+        <div class="eyebrow" style="margin-top:4px;text-transform:none;letter-spacing:.02em">Agent 09 · <span id="month-name"></span> · papers to <span id="to-date"></span> <select id="month-pick" aria-label="Show another week" hidden></select></div>
         <div class="user-chip" id="user-chip" hidden>
           <span class="who" id="user-who"></span>
           <button type="button" id="user-switch">Switch user</button>
@@ -404,14 +404,14 @@ footer p { margin: 0; }
         </div>
       </div>
     </div>
-    <h1><span class="n" id="h-feed">1,262</span> papers read this month. Ten worth our time. <span class="one">One</span> to pilot.</h1>
-    <p class="lede">Every month the Prospector reads new arXiv research in quantitative finance and in LLMs and AI, ranks it against what our teams work on, and explains the best papers in plain words. Each quarter we pilot one technique and measure what it changes.</p>
+    <h1><span class="n" id="h-feed">1,262</span> papers read this week. Ten worth our time. <span class="one">One</span> to pilot.</h1>
+    <p class="lede">Every week the Prospector reads new arXiv research in quantitative finance and in LLMs and AI, ranks it against what our teams work on, and explains the best papers in plain words. Each quarter we pilot one technique and measure what it changes.</p>
     <div class="funnel" id="funnel"></div>
     <div class="howto" aria-labelledby="howto-h">
       <div>
         <h2 id="howto-h">How to use this page (2 minutes)</h2>
         <ol>
-          <li><span class="n">1</span><div><b>Scroll to "This month's shortlist".</b> <span class="t">There are 10 cards, one idea each.</span></div></li>
+          <li><span class="n">1</span><div><b>Scroll to "This week's shortlist".</b> <span class="t">There are 10 cards, one idea each.</span></div></li>
           <li><span class="n">2</span><div><b>Read the "Use for us" line.</b> <span class="t">Look for an idea that sounds like your own work. You don't need to read the paper.</span></div></li>
           <li id="howto-3"><span class="n">3</span><div><b>Tap "I'd pilot this"</b> <span class="t">on any idea that would help you. The most popular idea becomes this quarter's pilot.</span></div></li>
         </ol>
@@ -456,7 +456,7 @@ footer p { margin: 0; }
     <div class="sec-head">
       <div>
         <h2 id="radar-h">Research radar</h2>
-        <p>Every paper that matched our interests this month is a dot. The closer it sits to the centre, the stronger the match. Numbered dots are this month's shortlist. Select any dot to read it.</p>
+        <p>Every paper that matched our interests this week is a dot. The closer it sits to the centre, the stronger the match. Numbered dots are this week's shortlist. Select any dot to read it.</p>
       </div>
     </div>
     <div class="radar-grid">
@@ -472,7 +472,7 @@ footer p { margin: 0; }
   <section aria-labelledby="short-h">
     <div class="sec-head">
       <div>
-        <h2 id="short-h">This month's shortlist</h2>
+        <h2 id="short-h">This week's shortlist</h2>
         <p>The top five papers in each area, ranked by code against our interest list. The notes were written by our local model from each abstract, so read the paper before picking it. Mark the ones you would pilot.</p>
       </div>
     </div>
@@ -573,12 +573,27 @@ footer p { margin: 0; }
   const FORM = /^https:\/\//.test(D.voteForm || "") ? D.voteForm : "";
 
   // Hero
-  document.getElementById("month-name").textContent = /^\d{4}-\d{2}$/.test(D.month || "")
-    ? new Date(D.month + "-01T00:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" }) + " scan" : "monthly scan";
+  function formatPeriod(p) {
+    if (/^\d{4}-W\d{2}$/.test(p || "")) {
+      const year = Number(p.slice(0, 4)), week = Number(p.slice(6));
+      const jan4 = new Date(Date.UTC(year, 0, 4));
+      const day = jan4.getUTCDay() || 7;
+      const monday = new Date(jan4);
+      monday.setUTCDate(jan4.getUTCDate() - day + 1 + (week - 1) * 7);
+      const sunday = new Date(monday); sunday.setUTCDate(monday.getUTCDate() + 6);
+      const fmtD = d => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+      return `Week ${week}, ${year} (${fmtD(monday)}–${fmtD(sunday)})`;
+    }
+    if (/^\d{4}-\d{2}$/.test(p || "")) {
+      return new Date(p + "-01T00:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" }) + " scan";
+    }
+    return "weekly scan";
+  }
+  document.getElementById("month-name").textContent = formatPeriod(D.month);
   document.getElementById("to-date").textContent = new Date(D.to + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   document.getElementById("h-feed").textContent = fmt(D.feed);
   const steps = [
-    [D.feed, "papers in the feed"], [D.fresh, "new this month"], [D.matched, "match our interests"],
+    [D.feed, "papers in the feed"], [D.fresh, "new this week"], [D.matched, "match our interests"],
     [short.length, "on the shortlist"], [1, "pilot per quarter"]
   ];
   const lmax = Math.log10(D.feed);
@@ -737,7 +752,7 @@ footer p { margin: 0; }
     const fav = favourite();
     const favText = LOCAL ? (FORM ? `Vote for the idea you would pilot with the team form.` : `Tell the team which idea you would pilot.`) : fav ? `Team favourite so far: <strong>${esc(shortById[fav.id].Title)}</strong> (${fav.n} ${fav.n === 1 ? "vote" : "votes"}).` : `No votes yet. Mark the papers you would pilot above.`;
     const stages = [
-      ["done", "Monthly", "Scan", `<strong>${fmt(D.feed)}</strong> papers read, <strong>${short.length}</strong> shortlisted with plain-language notes.`],
+      ["done", "Weekly", "Scan", `<strong>${fmt(D.feed)}</strong> papers read, <strong>${short.length}</strong> shortlisted with plain-language notes.`],
       D.pilot
         ? ["done", `${D.quarter} · picked`, "Pick", `<strong>${esc(D.pilot.title)}</strong>${D.pilot.owner ? `, owner ${esc(D.pilot.owner)}` : ""}.${D.pilot.plan ? ` Plan: ${esc(D.pilot.plan)}.` : ""}`]
         : ["now", `${D.quarter} · open`, "Pick", `One technique for this quarter. ${favText}`],
@@ -863,7 +878,7 @@ footer p { margin: 0; }
       const askS = document.getElementById("ask"), askT = document.getElementById("ask-text");
       const askGo = document.getElementById("ask-go"), askM = document.getElementById("ask-msg"), askO = document.getElementById("ask-out");
       askS.hidden = false;
-      const TOOLNAME = { search_recent: "Searched this month's papers", search_stored: "Searched all stored papers (older months)", search_arxiv: "Searched arXiv live" };
+      const TOOLNAME = { search_recent: "Searched this week's papers", search_stored: "Searched all stored papers (older weeks)", search_arxiv: "Searched arXiv live" };
       ["How do we stop hallucinations in client reports?", "AI techniques for ESG reports", "Extract numbers from annual reports for credit analysis"].forEach(t => {
         const b = document.createElement("button"); b.type = "button"; b.textContent = t;
         b.addEventListener("click", () => { askT.value = t; askGo.click(); });
@@ -893,7 +908,7 @@ footer p { margin: 0; }
               ${p.use_for_us ? `<p><span class="k">Use for us</span>${esc(p.use_for_us)}</p>` : ""}
               <p><a href="${esc(p.link)}" target="_blank" rel="noopener">Read the paper on arXiv</a></p></article>`).join("");
           askO.innerHTML = `<ol class="steps">${steps}</ol><p class="outcome">${esc(d.outcome)}</p><div class="ans">${papers}</div>
-            <div class="row2" style="margin-top:12px"><button type="button" class="ghost" id="ask-keep">Follow this topic every month</button></div>`;
+            <div class="row2" style="margin-top:12px"><button type="button" class="ghost" id="ask-keep">Follow this topic every week</button></div>`;
           document.getElementById("ask-keep").addEventListener("click", () => {
             const tt = document.getElementById("tell-text"); tt.value = `My interest is: ${q}`;
             document.getElementById("tell").scrollIntoView({ behavior: "smooth" }); tt.focus();
@@ -1194,12 +1209,15 @@ footer p { margin: 0; }
       await load();
       setInterval(load, 30000);
       try {
-        const months = (await (await fetch(`${API}/months`)).json()).months || [];
+        const months = (await (await fetch(`${API}/periods`)).json()).periods || [];
         const pick = document.getElementById("month-pick");
         if (months.length > 1) {
           pick.innerHTML = months.map(m => `<option value="${esc(m)}"${m === D.month ? " selected" : ""}>${esc(m)}</option>`).join("");
           pick.hidden = false;
-          pick.addEventListener("change", () => { location.href = `/month/${encodeURIComponent(pick.value)}`; });
+          pick.addEventListener("change", () => {
+            const p = pick.value;
+            location.href = /^\d{4}-W\d{2}$/.test(p) ? `/week/${encodeURIComponent(p)}` : `/month/${encodeURIComponent(p)}`;
+          });
         }
       } catch (_) {}
       return;

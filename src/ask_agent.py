@@ -13,8 +13,8 @@ The loop (at most ROUNDS steps, about SECONDS seconds):
        for us" for the best SHOW papers
 
 Search tools:
-    search_recent   papers we downloaded in the last 30 days (papers_pool.jsonl + embeddings_cache.npz)
-    search_stored   every paper we have stored (several months)
+    search_recent   papers we downloaded in the last 7 days (papers_pool.jsonl + embeddings_cache.npz)
+    search_stored   every paper we have stored (several weeks)
     search_arxiv    a live arXiv search of the last 12 months in every field, with the AI's search words
 
 Code keeps the AI inside the rules: only real tools and real paper IDs are accepted, a step is never repeated
@@ -41,8 +41,8 @@ PER_LOOK = 6        # candidates the AI checks per step
 SECONDS = 150       # time budget; the step running when it passes is the last
 RULE_SIM = 0.72     # without the AI: a paper this close by meaning counts as relevant
 TOOLS = {
-    "search_recent": "our stored papers from the last 30 days",
-    "search_stored": "every paper we have stored (several months)",
+    "search_recent": "our stored papers from the last 7 days",
+    "search_stored": "every paper we have stored (several weeks)",
     "search_arxiv": "a live arXiv search of the last 12 months, every field, with search words you choose",
     "stop": "finish now",
 }
@@ -202,7 +202,7 @@ def ask(question, use_ai=True):
         tool, words, note = action
         error = ""
         try:
-            pool = (stored(30) if tool == "search_recent" else stored() if tool == "search_stored"
+            pool = (stored(P.SCAN_DAYS) if tool == "search_recent" else stored() if tool == "search_stored"
                     else live_search(words))
         except Exception as e:
             pool, error = [], f"arXiv not reachable ({type(e).__name__})"

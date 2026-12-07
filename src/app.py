@@ -7,11 +7,11 @@ Research Radar web app (Agent 9): the radar page as a website, with team voting 
 Pages are the ones `prospector.py scan` already builds (radar/radar.html and scans/Prospector_<month>_radar.html);
 the app adds an API the page uses when served from here:
 
-    GET  /                      latest month's radar page
-    GET  /month/2026-10         that month's page
-    GET  /api/months            months with a page
-    GET  /api/votes?month=      {voter name: [arXiv IDs]}
-    POST /api/votes             {"month", "voter", "papers": [...]}: replaces that voter's picks for the month
+    GET  /                      latest week's radar page
+    GET  /week/2026-W50         that week's page (also /month/... for legacy ids)
+    GET  /api/periods           weeks (and legacy months) with a page
+    GET  /api/votes?month=      {voter name: [arXiv IDs]}  (key is the period id, week or legacy month)
+    POST /api/votes             {"month", "voter", "papers": [...]}: replaces that voter's picks for the period
     POST /api/add/preview       {"text"}: what the local AI understood (topics, work, tasks, skip); nothing saved
     POST /api/add               {"rows"}: checks the rows again, appends them to interests.xlsx (backup first) and,
                                 when something new was added, starts a paper search with the updated interests
@@ -54,8 +54,9 @@ sys.path.insert(0, CODE)
 import prospector  # noqa: E402  (settings: understand, check and append rows)
 import ask_agent  # noqa: E402  (the agent: one question -> search, check, decide, repeat)
 import users as users_mod  # noqa: E402
-MONTH = re.compile(r"^\d{4}-\d{2}$")
+PERIOD = re.compile(r"^(?:\d{4}-W\d{2}|\d{4}-\d{2})$")   # ISO week or legacy month
 ARXIV_ID = re.compile(r"^\d{4}\.\d{4,5}$")
+SCAN_NAME = re.compile(r"^Prospector_((?:\d{4}-W\d{2}|\d{4}-\d{2}))")
 _lock = threading.Lock()
 _ask_lock = threading.Lock()   # one question at a time: the local AI answers one prompt at a time anyway
 _run = {"state": "idle"}
@@ -91,41 +92,48 @@ def votes_file():
     return os.path.join(HOME, "votes.json")
 
 
-def scan_json(month):
-    return os.path.join(HOME, "scans", f"Prospector_{month}.json")
+def scan_json(period):
+    return os.path.join(HOME, "scans", f"Prospector_{period}.json")
 
 
-def months():
-    """Months that have a dated page, newest first."""
-    found = [os.path.basename(f)[len("Prospector_"):len("Prospector_") + 7]
-             for f in glob.glob(os.path.join(HOME, "scans", "Prospector_????-??_radar.html"))]
+def periods():
+    """Scan periods that have a dated page, newest first (ISO weeks and legacy months)."""
+    found = []
+    for f in glob.glob(os.path.join(HOME, "scans", "Prospector_*_radar.html")):
+        m = SCAN_NAME.match(os.path.basename(f).replace("_radar.html", ""))
+        if m:
+            found.append(m.group(1))
     return sorted(set(found), reverse=True)
 
 
-def latest_month():
-    files = sorted(glob.glob(os.path.join(HOME, "scans", "Prospector_????-??.json")), key=os.path.getmtime)
+def latest_period():
+    files = []
+    for f in glob.glob(os.path.join(HOME, "scans", "Prospector_*.json")):
+        if SCAN_NAME.match(os.path.splitext(os.path.basename(f))[0]):
+            files.append(f)
+    files = sorted(files, key=os.path.getmtime)
     if files:
         with open(files[-1]) as f:
             m = json.load(f).get("month")
         if m:
             return m
-    found = months()
+    found = periods()
     return found[0] if found else None
 
 
-def shortlist(month):
-    path = os.path.join(HOME, "scans", f"Prospector_{month}.xlsx")
+def shortlist(period):
+    path = os.path.join(HOME, "scans", f"Prospector_{period}.xlsx")
     if not os.path.exists(path):
         return set()
     return set(pd.read_excel(path, sheet_name="Shortlist", dtype={"arXiv ID": str})["arXiv ID"])
 
 
-def serve(path, month):
+def serve(path, period):
     if not os.path.exists(path):
-        raise HTTPException(404, f"No radar page for {month or 'any month'} yet. Run: python prospector.py scan")
+        raise HTTPException(404, f"No radar page for {period or 'any week'} yet. Run: python prospector.py scan")
     with open(path) as f:
         html = f.read()
-    hook = f'<script>window.PROSPECTOR_API="/api";window.PROSPECTOR_MONTH={json.dumps(month or "")};</script>'
+    hook = f'<script>window.PROSPECTOR_API="/api";window.PROSPECTOR_MONTH={json.dumps(period or "")};</script>'
     html = html.replace("</head>", hook + "</head>", 1) if "</head>" in html else hook + html
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})   # always the latest page
 
@@ -139,39 +147,43 @@ def read_votes():
 
 @app.get("/", response_class=HTMLResponse)
 def latest():
-    for m in [latest_month()] + months():   # the latest scan's month, else the newest month with a page
+    for m in [latest_period()] + periods():   # the latest scan's period, else the newest page
         page = os.path.join(HOME, "scans", f"Prospector_{m}_radar.html") if m else ""
         if page and os.path.exists(page):
             return serve(page, m)
-    return serve(os.path.join(HOME, "radar", "radar.html"), latest_month())
+    return serve(os.path.join(HOME, "radar", "radar.html"), latest_period())
 
 
-@app.get("/month/{month}", response_class=HTMLResponse)
-def by_month(month: str):
-    if not MONTH.match(month):
-        raise HTTPException(400, "Month looks like 2026-10")
-    return serve(os.path.join(HOME, "scans", f"Prospector_{month}_radar.html"), month)
+@app.get("/week/{period}", response_class=HTMLResponse)
+@app.get("/month/{period}", response_class=HTMLResponse)
+def by_period(period: str):
+    if not PERIOD.match(period):
+        raise HTTPException(400, "Period looks like 2026-W50 (or legacy 2026-10)")
+    return serve(os.path.join(HOME, "scans", f"Prospector_{period}_radar.html"), period)
 
 
+@app.get("/week")
 @app.get("/month")
-def month_redirect():
+def period_redirect():
     return RedirectResponse("/")
 
 
+@app.get("/api/periods")
 @app.get("/api/months")
-def api_months():
-    return {"months": months(), "latest": latest_month()}
+def api_periods():
+    found = periods()
+    return {"periods": found, "months": found, "latest": latest_period()}
 
 
 @app.get("/api/votes")
 def api_votes(month: str):
-    if not MONTH.match(month):
-        raise HTTPException(400, "Month looks like 2026-10")
+    if not PERIOD.match(month):
+        raise HTTPException(400, "Period looks like 2026-W50 (or legacy 2026-10)")
     return {"month": month, "votes": read_votes().get(month, {})}
 
 
 class Vote(BaseModel):
-    month: str
+    month: str   # period id (ISO week or legacy month)
     voter: str = Field(min_length=1, max_length=60)
     papers: list[str] = Field(max_length=10)
 
@@ -179,8 +191,8 @@ class Vote(BaseModel):
 @app.post("/api/votes")
 def api_vote(v: Vote):
     voter = re.sub(r"\s+", " ", v.voter).strip()
-    if not MONTH.match(v.month):
-        raise HTTPException(400, "Month looks like 2026-10")
+    if not PERIOD.match(v.month):
+        raise HTTPException(400, "Period looks like 2026-W50 (or legacy 2026-10)")
     if not voter:
         raise HTTPException(400, "Please give your name")
     allowed = shortlist(v.month)
@@ -372,11 +384,11 @@ def api_ask(q: Question, request: Request):
 
 @app.get("/api/health")
 def api_health():
-    m = latest_month()
+    m = latest_period()
     if not m or not os.path.exists(scan_json(m)):
-        return {"month": m, "run": None}
+        return {"month": m, "period": m, "run": None}
     with open(scan_json(m)) as f:
-        return {"month": m, "run": json.load(f).get("run")}
+        return {"month": m, "period": m, "run": json.load(f).get("run")}
 
 
 def start_scan():
