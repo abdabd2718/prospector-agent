@@ -12,6 +12,7 @@ Writes radar/radar.html (self-contained, data embedded) plus a dated copy next t
 browser, or share the file on SharePoint / Teams / email.
 """
 import argparse
+import base64
 import glob
 import json
 import os
@@ -24,6 +25,7 @@ import pandas as pd
 CODE = os.path.dirname(os.path.abspath(__file__))   # src/
 HERE = os.environ.get("PROSPECTOR_DATA") or os.path.join(os.path.dirname(CODE), "data")
 TEMPLATE = os.path.join(CODE, "radar_template.html")
+LOGO = os.path.join(CODE, "assets", "dpa-logo.png")
 OUT = os.path.join(HERE, "radar", "radar.html")
 DEFAULT_TOPICS = {   # radar slices: keyword lists matched against each paper's "Matched" keywords
     "LLM & Agents": ["agent", "structured output", "evaluation"],
@@ -116,11 +118,16 @@ def build(scan=None, out=OUT):
     }
     with open(TEMPLATE) as f:
         html = f.read()
+    # Embed the DPA mark as a data URI so the page stays self-contained (SharePoint / email / offline).
+    if os.path.exists(LOGO):
+        logo_src = "data:image/png;base64," + base64.b64encode(open(LOGO, "rb").read()).decode("ascii")
+    else:
+        logo_src = ""
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     page = ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
             "<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>"
-            + html.replace("__DATA__", blob) + "</body></html>")
+            + html.replace("__DATA__", blob).replace("__DPA_LOGO_SRC__", logo_src) + "</body></html>")
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
         f.write(page)

@@ -1,48 +1,77 @@
-<title>Prospector Radar</title>
+<title>Prospector Radar · Decimal Point Analytics</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Source+Sans+3:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: an instrument panel. Hero thesis + funnel, then a radar of every matched paper beside a readout,
-   then the shortlist the team votes on, then the path from paper to business result. */
+   then the shortlist the team votes on, then the path from paper to business result.
+   Theme: Decimal Point Analytics (navy / cobalt / magenta from brand mark). */
 :root {
-  --bg: #EEF2F1;
+  --bg: #F3F5FA;
   --surface: #FFFFFF;
-  --ink: #10201E;
-  --muted: #566866;
-  --line: #D2DCDA;
-  --grid: #C3D0CD;
-  --teal: #0C6B66;
-  --teal-soft: #DCEDEA;
-  --signal: #B86A00;
-  --signal-soft: #FBEBD3;
-  --quant: #4A55C9;
-  --quant-soft: #E3E5FA;
+  --ink: #081030;
+  --muted: #5A6478;
+  --line: #D7DCE8;
+  --grid: #C4CBDC;
+  --teal: #1828A0;
+  --teal-soft: #E4E8F8;
+  --signal: #B84060;
+  --signal-soft: #F8E8EE;
+  --quant: #3B4FBF;
+  --quant-soft: #E8ECFA;
   --good: #1E7A45;
-  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
-  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --display: "Manrope", "Avenir Next", "Segoe UI", sans-serif;
+  --body: "Source Sans 3", "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #0B1312; --surface: #12201E; --ink: #E4EDEB; --muted: #8DA09D; --line: #233533; --grid: #2C4340;
-  --teal: #43C2B6; --teal-soft: #173431; --signal: #F2A93B; --signal-soft: #3A2A12;
-  --quant: #929BFF; --quant-soft: #23264A; --good: #5BCB8A; color-scheme: dark;
+  --bg: #070B1A; --surface: #10182C; --ink: #E8ECF6; --muted: #9AA3B8; --line: #243048; --grid: #2E3A55;
+  --teal: #6B7CFF; --teal-soft: #1A2448; --signal: #E06A88; --signal-soft: #3A1C28;
+  --quant: #8B97FF; --quant-soft: #1C2448; --good: #5BCB8A; color-scheme: dark;
 } }
 :root[data-theme="dark"] {
-  --bg: #0B1312; --surface: #12201E; --ink: #E4EDEB; --muted: #8DA09D; --line: #233533; --grid: #2C4340;
-  --teal: #43C2B6; --teal-soft: #173431; --signal: #F2A93B; --signal-soft: #3A2A12;
-  --quant: #929BFF; --quant-soft: #23264A; --good: #5BCB8A; color-scheme: dark;
+  --bg: #070B1A; --surface: #10182C; --ink: #E8ECF6; --muted: #9AA3B8; --line: #243048; --grid: #2E3A55;
+  --teal: #6B7CFF; --teal-soft: #1A2448; --signal: #E06A88; --signal-soft: #3A1C28;
+  --quant: #8B97FF; --quant-soft: #1C2448; --good: #5BCB8A; color-scheme: dark;
 }
 * { box-sizing: border-box; }
-body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+body {
+  background:
+    radial-gradient(1200px 480px at 8% -10%, rgba(24, 40, 160, .08), transparent 60%),
+    radial-gradient(900px 420px at 100% 0%, rgba(184, 64, 96, .06), transparent 55%),
+    var(--bg);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.55;
+}
 .wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 a { color: var(--teal); }
 a:focus-visible, button:focus-visible, circle:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 
+/* Brand bar */
+.brandbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px 24px; margin-bottom: 22px; padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.brand {
+  display: inline-flex; align-items: center; text-decoration: none; color: inherit;
+  border-radius: 6px;
+}
+.brand img {
+  display: block; height: 44px; width: auto; max-width: min(160px, 42vw);
+}
+.brand-meta { min-width: 0; text-align: right; }
+@media (max-width: 560px) {
+  .brandbar { align-items: flex-start; }
+  .brand-meta { text-align: left; width: 100%; }
+}
+
 /* Hero */
-header { padding-block: 44px 28px; }
+header { padding-block: 28px 28px; }
 h1 { font-family: var(--display); font-weight: 800; font-size: clamp(32px, 5.2vw, 60px); line-height: 1.02; letter-spacing: -.02em; margin: 14px 0 0; text-wrap: balance; max-width: 17ch; }
 h1 .n { color: var(--teal); }
 h1 .one { color: var(--signal); }
@@ -228,7 +257,15 @@ footer p { margin: 0; }
 
 <div class="wrap">
   <header>
-    <div class="eyebrow">Agent 09 · Prospector Agent · <span id="month-name"></span> · papers to <span id="to-date"></span> <select id="month-pick" aria-label="Show another month" hidden></select></div>
+    <div class="brandbar">
+      <a class="brand" href="https://www.decimalpointanalytics.com/" target="_blank" rel="noopener noreferrer" aria-label="Decimal Point Analytics">
+        <img src="__DPA_LOGO_SRC__" alt="Decimal Point Analytics" width="124" height="60" decoding="async">
+      </a>
+      <div class="brand-meta">
+        <div class="eyebrow">Decimal Point Analytics · Prospector Agent</div>
+        <div class="eyebrow" style="margin-top:4px;text-transform:none;letter-spacing:.02em">Agent 09 · <span id="month-name"></span> · papers to <span id="to-date"></span> <select id="month-pick" aria-label="Show another month" hidden></select></div>
+      </div>
+    </div>
     <h1><span class="n" id="h-feed">1,262</span> papers read this month. Ten worth our time. <span class="one">One</span> to pilot.</h1>
     <p class="lede">Every month the Prospector reads new arXiv research in quantitative finance and in LLMs and AI, ranks it against what our teams work on, and explains the best papers in plain words. Each quarter we pilot one technique and measure what it changes.</p>
     <div class="funnel" id="funnel"></div>
