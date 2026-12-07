@@ -141,8 +141,89 @@ section { padding-block: 34px; border-top: 1px solid var(--line); }
 .tell button:disabled { opacity: .55; cursor: default; }
 .tell pre { white-space: pre-wrap; font-family: var(--mono); font-size: 12.5px; background: var(--bg); border-radius: 8px; padding: 10px 12px; margin: 10px 0 0; }
 .tell .msg { font-size: 13.5px; color: var(--muted); }
-.tell .ghost-btn { font-size: 14px; border-radius: 999px; padding: 6px 16px; border: 1px solid var(--teal); color: var(--teal); background: var(--surface); text-decoration: none; }
-.tell input[type=file] { font: inherit; font-size: 13px; color: var(--muted); max-width: 100%; }
+.tell .ghost-btn { font: inherit; font-size: 14px; border-radius: 999px; padding: 6px 16px; border: 1px solid var(--teal); color: var(--teal); background: var(--surface); text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; }
+
+/* Edit Work modal */
+.modal-root[hidden] { display: none !important; }
+.modal-root {
+  position: fixed; inset: 0; z-index: 40;
+  display: grid; place-items: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+           max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.modal-backdrop {
+  position: absolute; inset: 0;
+  background: rgba(8, 16, 48, .48);
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+}
+.modal {
+  position: relative; width: min(860px, 100%);
+  max-height: min(88vh, 820px);
+  display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(8, 16, 48, .22);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  overflow: hidden;
+}
+.modal-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 18px 20px 12px; border-bottom: 1px solid var(--line);
+}
+.modal-head h2 { font-size: 22px; margin: 0; }
+.modal-head p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; max-width: 54ch; }
+.modal-x {
+  font: inherit; font-size: 22px; line-height: 1; width: 36px; height: 36px;
+  border: 0; border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.modal-x:hover { background: var(--teal-soft); color: var(--teal); }
+.modal-tabs {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 20px 0;
+}
+.modal-tabs button {
+  font: inherit; font-size: 13px; border-radius: 999px; padding: 5px 12px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+}
+.modal-tabs button[aria-selected="true"] {
+  border-color: var(--teal); background: var(--teal-soft); color: var(--teal); font-weight: 600;
+}
+.modal-body { padding: 14px 20px; overflow: auto; flex: 1; min-height: 0; }
+.modal-pane[hidden] { display: none !important; }
+.edit-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.edit-table th {
+  text-align: left; font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted); font-weight: 500; padding: 0 6px 8px;
+}
+.edit-table td { padding: 4px 6px; vertical-align: top; border-top: 1px solid var(--line); }
+.edit-table input, .edit-table select, .edit-table textarea {
+  width: 100%; font: inherit; font-size: 13.5px; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+}
+.edit-table textarea { min-height: 58px; resize: vertical; }
+.edit-table .del {
+  font: inherit; font-size: 12.5px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--muted); border-radius: 999px; padding: 4px 10px; cursor: pointer; white-space: nowrap;
+}
+.edit-table .del:hover { border-color: var(--signal); color: var(--signal); background: var(--signal-soft); }
+.edit-add {
+  margin-top: 12px; font: inherit; font-size: 13.5px; border-radius: 999px; padding: 6px 14px; cursor: pointer;
+  border: 1px dashed var(--teal); background: transparent; color: var(--teal);
+}
+.modal-foot {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 12px 20px 16px; border-top: 1px solid var(--line);
+}
+.modal-foot .grow { flex: 1 1 140px; min-width: 0; font-size: 13px; color: var(--muted); }
+.modal-foot button {
+  font: inherit; font-size: 14px; border-radius: 999px; padding: 7px 16px; cursor: pointer;
+  border: 1px solid var(--teal); background: var(--teal); color: var(--surface);
+}
+.modal-foot button.ghost { background: var(--surface); color: var(--teal); }
+.modal-foot button:disabled { opacity: .55; cursor: default; }
+body.modal-open { overflow: hidden; }
 
 /* Radar */
 .radar-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: start; }
@@ -307,13 +388,10 @@ footer p { margin: 0; }
     <textarea id="tell-text" maxlength="2000"></textarea>
     <div class="btns"><button type="button" id="tell-preview">See what it understood</button><button type="button" id="tell-add" class="ghost" hidden>Add to settings</button><span class="msg" id="tell-msg" aria-live="polite"></span></div>
     <pre id="tell-out" hidden></pre>
-    <p style="margin-top:16px">Or add many at once in Excel: download the current settings, add rows (topics, work areas, tasks, skip words), then upload it. Only new rows are added; nothing already there is removed.</p>
+    <p style="margin-top:16px">Or open <b>Edit Work</b> to review, add, change, or remove Our work, Topics, Tasks, and Skip words.</p>
     <div class="btns">
-      <a class="ghost-btn" href="/api/settings/download" download>Download current settings (Excel)</a>
-      <label for="xl-file" class="eyebrow" style="margin:0">Filled file</label>
-      <input type="file" id="xl-file" accept=".xlsx">
-      <button type="button" id="xl-up" class="ghost">Upload</button>
-      <span class="msg" id="xl-msg" aria-live="polite"></span>
+      <button type="button" class="ghost-btn" id="edit-work-open">Edit Work</button>
+      <span class="msg" id="edit-work-msg" aria-live="polite"></span>
     </div>
   </section>
 
@@ -371,6 +449,37 @@ footer p { margin: 0; }
     </div>
     <p class="mono" id="run-line" style="margin-top:18px;font-size:12px"></p>
   </footer>
+</div>
+
+<div class="modal-root" id="edit-work" hidden>
+  <div class="modal-backdrop" data-edit-close></div>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-work-h">
+    <div class="modal-head">
+      <div>
+        <h2 id="edit-work-h">Edit Work</h2>
+        <p>Change what Prospector looks for. Save writes immediately (a backup is kept). Searching for papers is optional.</p>
+      </div>
+      <button type="button" class="modal-x" data-edit-close aria-label="Close">×</button>
+    </div>
+    <div class="modal-tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" data-tab="work" aria-selected="true">Our work</button>
+      <button type="button" role="tab" data-tab="topics" aria-selected="false">Topics</button>
+      <button type="button" role="tab" data-tab="tasks" aria-selected="false">Tasks</button>
+      <button type="button" role="tab" data-tab="skip" aria-selected="false">Skip</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-pane" data-pane="work"></div>
+      <div class="modal-pane" data-pane="topics" hidden></div>
+      <div class="modal-pane" data-pane="tasks" hidden></div>
+      <div class="modal-pane" data-pane="skip" hidden></div>
+    </div>
+    <div class="modal-foot">
+      <span class="grow" id="edit-status" aria-live="polite"></span>
+      <button type="button" class="ghost" data-edit-close>Cancel</button>
+      <button type="button" class="ghost" id="edit-save">Save</button>
+      <button type="button" id="edit-save-scan">Save &amp; search</button>
+    </div>
+  </div>
 </div>
 
 <script type="application/json" id="data">__DATA__</script>
@@ -736,23 +845,148 @@ footer p { margin: 0; }
           } catch (_) {}
         }, 5000);
       };
-      const xf = document.getElementById("xl-file"), xu = document.getElementById("xl-up"), xm = document.getElementById("xl-msg");
-      xu.addEventListener("click", async () => {
-        const f = xf.files && xf.files[0];
-        if (!f) { xm.textContent = "Choose the filled Excel file first."; return; }
-        xu.disabled = true; xm.textContent = "Checking the file…";
+      // Edit Work: glass modal with Our work / Topics / Tasks / Skip
+      const editRoot = document.getElementById("edit-work");
+      const editOpen = document.getElementById("edit-work-open");
+      const editMsg = document.getElementById("edit-work-msg");
+      const editStatus = document.getElementById("edit-status");
+      const editSave = document.getElementById("edit-save");
+      const editSaveScan = document.getElementById("edit-save-scan");
+      let editData = null, editFocus = null;
+      const detail = (d) => typeof d?.detail === "string" ? d.detail : (Array.isArray(d?.detail) ? d.detail.map(x => x.msg || x).join("; ") : String(d?.detail || "request failed"));
+      const groupOpts = (selected) => (editData.groups || []).map(g =>
+        `<option value="${esc(g)}"${g === selected ? " selected" : ""}>${esc(g)}</option>`).join("");
+      const renderEdit = () => {
+        if (!editData) return;
+        const workPane = editRoot.querySelector('[data-pane="work"]');
+        workPane.innerHTML = `<table class="edit-table"><thead><tr><th style="width:18%">Name</th><th>What we do</th><th style="width:22%">Radar group</th><th></th></tr></thead><tbody>
+          ${editData.work.map((w, i) => `<tr data-i="${i}">
+            <td><input data-f="name" maxlength="30" value="${esc(w.name || "")}"></td>
+            <td><textarea data-f="text" maxlength="300">${esc(w.text || "")}</textarea></td>
+            <td><select data-f="group"><option value=""></option>${groupOpts(w.group || "")}</select></td>
+            <td><button type="button" class="del" data-del>Delete</button></td></tr>`).join("") ||
+            `<tr><td colspan="4" style="color:var(--muted);padding:12px 6px">No work areas yet.</td></tr>`}
+          </tbody></table><button type="button" class="edit-add" data-add="work">+ Add work area</button>`;
+        const topicPane = editRoot.querySelector('[data-pane="topics"]');
+        topicPane.innerHTML = `<table class="edit-table"><thead><tr><th>Topic</th><th style="width:16%">Importance</th><th style="width:14%">AI papers</th><th style="width:22%">Radar group</th><th></th></tr></thead><tbody>
+          ${editData.topics.map((t, i) => `<tr data-i="${i}">
+            <td><input data-f="topic" maxlength="40" value="${esc(t.topic || "")}"></td>
+            <td><select data-f="importance"><option value=""></option>${["High","Medium","Low"].map(l =>
+              `<option${t.importance === l ? " selected" : ""}>${l}</option>`).join("")}</select></td>
+            <td><select data-f="find_ai"><option${t.find_ai !== "No" ? " selected" : ""}>Yes</option><option${t.find_ai === "No" ? " selected" : ""}>No</option></select></td>
+            <td><select data-f="group"><option value=""></option>${groupOpts(t.group || "")}</select></td>
+            <td><button type="button" class="del" data-del>Delete</button></td></tr>`).join("")}
+          </tbody></table><button type="button" class="edit-add" data-add="topics">+ Add topic</button>`;
+        const taskPane = editRoot.querySelector('[data-pane="tasks"]');
+        taskPane.innerHTML = `<table class="edit-table"><thead><tr><th style="width:18%">Date</th><th>Task</th><th></th></tr></thead><tbody>
+          ${editData.tasks.map((t, i) => `<tr data-i="${i}">
+            <td><input data-f="date" type="date" value="${esc(t.date || "")}"></td>
+            <td><textarea data-f="text" maxlength="300">${esc(t.text || "")}</textarea></td>
+            <td><button type="button" class="del" data-del>Delete</button></td></tr>`).join("") ||
+            `<tr><td colspan="3" style="color:var(--muted);padding:12px 6px">No tasks yet.</td></tr>`}
+          </tbody></table><button type="button" class="edit-add" data-add="tasks">+ Add task</button>`;
+        const skipPane = editRoot.querySelector('[data-pane="skip"]');
+        skipPane.innerHTML = `<table class="edit-table"><thead><tr><th>Skip word</th><th></th></tr></thead><tbody>
+          ${editData.skip.map((w, i) => `<tr data-i="${i}">
+            <td><input data-f="word" maxlength="40" value="${esc(w || "")}"></td>
+            <td><button type="button" class="del" data-del>Delete</button></td></tr>`).join("") ||
+            `<tr><td colspan="2" style="color:var(--muted);padding:12px 6px">No skip words yet.</td></tr>`}
+          </tbody></table><button type="button" class="edit-add" data-add="skip">+ Add skip word</button>`;
+      };
+      const collectEdit = () => {
+        const readRows = (pane, map) => [...editRoot.querySelectorAll(`[data-pane="${pane}"] tbody tr[data-i]`)].map(tr => {
+          const get = f => (tr.querySelector(`[data-f="${f}"]`) || {}).value || "";
+          return map(get);
+        });
+        return {
+          work: readRows("work", get => ({ name: get("name").trim(), text: get("text").trim(), group: get("group") })),
+          topics: readRows("topics", get => ({ topic: get("topic").trim(), importance: get("importance"), find_ai: get("find_ai"), group: get("group") })),
+          tasks: readRows("tasks", get => ({ date: get("date"), text: get("text").trim() })),
+          skip: readRows("skip", get => get("word").trim()).filter(Boolean),
+        };
+      };
+      const closeEdit = () => {
+        editRoot.hidden = true; document.body.classList.remove("modal-open");
+        if (editFocus) editFocus.focus();
+      };
+      const openEdit = async () => {
+        editFocus = document.activeElement;
+        editMsg.textContent = ""; editStatus.textContent = "Loading…";
+        editOpen.disabled = true;
         try {
-          const r = await fetch(`${API}/settings/upload`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+          const r = await fetch(`${API}/settings`);
           const d = await r.json();
-          if (!r.ok) throw new Error(d.detail || r.status);
-          const parts = Object.entries(d.new).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(", ");
-          if (!d.added) { xm.textContent = "No new rows in the file, so the page stays as it is."; return; }
-          if (d.scan_busy) { xm.textContent = `Added ${parts}. A search is already running; the next one uses them.`; return; }
-          xm.textContent = `Added ${parts}. Searching for related papers (about a minute)…`;
-          waitAndReload(xm);
-        } catch (e) { xm.textContent = "Not added: " + e.message; }
-        finally { xu.disabled = false; xf.value = ""; }
+          if (!r.ok) throw new Error(detail(d) || r.status);
+          editData = d;
+          renderEdit();
+          editRoot.hidden = false; document.body.classList.add("modal-open");
+          editStatus.textContent = "";
+          editRoot.querySelector('[data-tab="work"]').focus();
+        } catch (e) {
+          editMsg.textContent = "Could not open settings: " + e.message;
+        } finally { editOpen.disabled = false; }
+      };
+      editOpen.addEventListener("click", openEdit);
+      editRoot.addEventListener("click", (e) => {
+        if (e.target.closest("[data-edit-close]")) { closeEdit(); return; }
+        const tab = e.target.closest("[data-tab]");
+        if (tab) {
+          editRoot.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected", b === tab ? "true" : "false"));
+          editRoot.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== tab.dataset.tab; });
+          return;
+        }
+        const add = e.target.closest("[data-add]");
+        if (add) {
+          editData = collectEdit();
+          const kind = add.dataset.add;
+          if (kind === "work") editData.work.push({ name: "", text: "", group: "" });
+          if (kind === "topics") editData.topics.push({ topic: "", importance: "Medium", find_ai: "Yes", group: "" });
+          if (kind === "tasks") editData.tasks.push({ date: new Date().toISOString().slice(0, 10), text: "" });
+          if (kind === "skip") editData.skip.push("");
+          renderEdit();
+          return;
+        }
+        const del = e.target.closest("[data-del]");
+        if (del) {
+          const tr = del.closest("tr");
+          const pane = del.closest("[data-pane]").dataset.pane;
+          if (!confirm("Delete this row?")) return;
+          editData = collectEdit();
+          const i = Number(tr.dataset.i);
+          if (pane === "skip") editData.skip.splice(i, 1);
+          else editData[pane].splice(i, 1);
+          renderEdit();
+        }
       });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !editRoot.hidden) closeEdit();
+      });
+      const saveEdit = async (scan) => {
+        const payload = { ...collectEdit(), scan: !!scan };
+        editSave.disabled = editSaveScan.disabled = true;
+        editStatus.textContent = scan ? "Saving and starting a search…" : "Saving…";
+        try {
+          const r = await fetch(`${API}/settings`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+          const d = await r.json();
+          if (!r.ok) throw new Error(detail(d) || r.status);
+          const c = d.counts || {};
+          closeEdit();
+          if (scan && d.searching) {
+            editMsg.textContent = `Saved (${c.work || 0} work, ${c.topics || 0} topics). Searching for related papers…`;
+            waitAndReload(editMsg);
+          } else if (scan && d.scan_busy) {
+            editMsg.textContent = "Saved. A search is already running; the next one uses these settings.";
+          } else {
+            editMsg.textContent = `Saved (${c.work || 0} work, ${c.topics || 0} topics, ${c.tasks || 0} tasks, ${c.skip || 0} skip). Next scan uses them.`;
+          }
+        } catch (e) {
+          editStatus.textContent = "Not saved: " + e.message;
+        } finally {
+          editSave.disabled = editSaveScan.disabled = false;
+        }
+      };
+      editSave.addEventListener("click", () => saveEdit(false));
+      editSaveScan.addEventListener("click", () => saveEdit(true));
       pv.addEventListener("click", async () => {
         if (txt.value.trim().length < 3) { msg.textContent = "Type a sentence first."; return; }
         pv.disabled = true; addB.hidden = true; out.hidden = true; msg.textContent = "Reading your message…";

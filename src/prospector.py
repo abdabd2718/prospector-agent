@@ -1134,6 +1134,156 @@ def apply_rows(rows):
     return added, backup
 
 
+def _cell(v, n=300):
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+
+
+def editable_settings():
+    """Current Topics / Our work / My tasks / Skip for the Edit Work UI (every task row, not only recent)."""
+    if not os.path.exists(SETTINGS):
+        raise ValueError("interests.xlsx is missing on the server")
+    cfg = load_config()
+    groups = list(cfg.get("radar_topics", {}))
+    sheets = pd.read_excel(SETTINGS, sheet_name=None, dtype=str)
+    names = {v: k for k, v in LEVELS.items()}
+
+    def val(r, i):
+        v = str(r.iloc[i]).strip() if len(r) > i else ""
+        return "" if v == "nan" else re.sub(r"\s+", " ", v)
+
+    topics = []
+    for _, r in sheets["Topics"].fillna("").iterrows():
+        topic = val(r, 0).lower()
+        if not topic:
+            continue
+        level = val(r, 1).title()
+        topics.append({
+            "topic": topic,
+            "importance": level if level in LEVELS else names.get(cfg["interests"].get(topic), ""),
+            "find_ai": "Yes" if val(r, 2).title() == "Yes" else "No",
+            "group": val(r, 3) if val(r, 3) in groups else "",
+        })
+    work = []
+    for _, r in sheets.get("Our work", pd.DataFrame()).fillna("").iterrows():
+        name, text, group = val(r, 0), val(r, 1), val(r, 2)
+        if name or text:
+            work.append({"name": name[:30], "text": text[:300], "group": group if group in groups else ""})
+    tasks = []
+    for _, r in sheets.get("My tasks", pd.DataFrame()).fillna("").iterrows():
+        day, text = val(r, 0), val(r, 1)
+        if not (day or text):
+            continue
+        when = pd.to_datetime(day, errors="coerce", dayfirst=False)
+        if text and not pd.isna(when):
+            tasks.append({"date": f"{when:%Y-%m-%d}", "text": text[:300]})
+    skip = [val(r, 0).lower()[:40] for _, r in sheets["Skip"].fillna("").iterrows() if val(r, 0)]
+    return {"groups": groups, "topics": topics, "work": work, "tasks": tasks, "skip": skip}
+
+
+def save_editable_settings(data):
+    """Replace Topics / Our work / My tasks / Skip from the Edit Work UI. Backup first; restore on bad data."""
+    if not os.path.exists(SETTINGS):
+        raise ValueError("interests.xlsx is missing on the server")
+    if not isinstance(data, dict):
+        raise ValueError("Settings payload must be an object")
+    cfg = load_config()
+    groups = list(cfg.get("radar_topics", {}))
+    group_set = set(groups)
+
+    topics, seen = [], set()
+    for t in data.get("topics") or []:
+        if not isinstance(t, dict):
+            continue
+        topic = _cell(t.get("topic"), 40).lower()
+        if not topic:
+            continue
+        if topic in seen:
+            raise ValueError(f"Topic '{topic}' is listed twice")
+        seen.add(topic)
+        level = str(t.get("importance", "")).title()
+        if level and level not in LEVELS:
+            raise ValueError(f"Topic '{topic}': importance should be High, Medium or Low")
+        find = t.get("find_ai", "No")
+        find_ai = "No" if find in (False, "No", "no") else "Yes"
+        if not level and find_ai != "Yes":
+            raise ValueError(f"Topic '{topic}' needs High, Medium or Low (or mark it Yes for AI papers only)")
+        group = _cell(t.get("group"), 40)
+        if group and group not in group_set:
+            raise ValueError(f"Topic '{topic}': radar group '{group}' is not on the Radar groups list")
+        topics.append([topic, level if level in LEVELS else "", find_ai, group if group in group_set else ""])
+    if not any(row[1] for row in topics):
+        raise ValueError("Add at least one topic with High, Medium or Low importance")
+    if not any(row[2] == "Yes" for row in topics):
+        raise ValueError("Mark at least one topic Yes for 'Also find AI papers?', or no LLM / AI papers would be found")
+
+    work = []
+    for w in data.get("work") or []:
+        if not isinstance(w, dict):
+            continue
+        name, text = _cell(w.get("name"), 30), _cell(w.get("text"), 300)
+        if not (name or text):
+            continue
+        if not (name and text):
+            raise ValueError("Each Our work row needs both a short name and a description")
+        group = _cell(w.get("group"), 40)
+        if group and group not in group_set:
+            raise ValueError(f"Our work '{name}': radar group '{group}' is not on the Radar groups list")
+        work.append([name, text, group if group in group_set else ""])
+
+    tasks = []
+    for t in data.get("tasks") or []:
+        if isinstance(t, dict):
+            day, text = _cell(t.get("date"), 20), _cell(t.get("text"), 300)
+        else:
+            day, text = f"{datetime.now():%Y-%m-%d}", _cell(t, 300)
+        if not (day or text):
+            continue
+        when = pd.to_datetime(day, errors="coerce", dayfirst=False)
+        if not text or pd.isna(when):
+            raise ValueError("Each task needs a date (YYYY-MM-DD) and a short description")
+        tasks.append([f"{when:%Y-%m-%d}", text])
+
+    skip, skip_seen = [], set()
+    for w in data.get("skip") or []:
+        word = _cell(w, 40).lower()
+        if word and word not in skip_seen:
+            skip_seen.add(word)
+            skip.append([word])
+
+    backup = os.path.join(HERE, "settings_backups", f"interests_{datetime.now():%Y%m%d_%H%M%S_%f}.xlsx")
+    os.makedirs(os.path.dirname(backup), exist_ok=True)
+    shutil.copyfile(SETTINGS, backup)
+
+    from openpyxl import load_workbook
+    wb = load_workbook(SETTINGS)
+
+    def replace_sheet(name, header, rows):
+        if name not in wb.sheetnames:
+            raise ValueError(f"interests.xlsx is missing the '{name}' sheet")
+        ws = wb[name]
+        if ws.max_row > 1:
+            ws.delete_rows(2, ws.max_row - 1)
+        if ws.max_row < 1:
+            ws.append(header)
+        for row in rows:
+            ws.append(row)
+
+    replace_sheet("Topics", ["Topic", "How important?", "Also find AI papers?", "Radar group"], topics)
+    replace_sheet("Our work", ["Short name", "What we do (one or two plain sentences)", "Radar group"], work)
+    replace_sheet("My tasks", ["Date", "What I worked on or got stuck on (one or two plain sentences)"], tasks)
+    replace_sheet("Skip", ["Skip papers that mention"], skip)
+    wb.save(SETTINGS)
+    try:
+        load_config()
+    except SystemExit as e:
+        shutil.copyfile(backup, SETTINGS)
+        raise ValueError(f"Those settings did not pass the checks, so interests.xlsx was put back as it was. {e}")
+    return {
+        "backup": os.path.relpath(backup, HERE),
+        "counts": {"topics": len(topics), "work": len(work), "tasks": len(tasks), "skip": len(skip)},
+    }
+
+
 def describe(rows):
     lines = [f"  Topic:     + {t['topic']} ({t['importance']}, AI papers: {t['find_ai']})" for t in rows["topics"]]
     lines += [f"  Our work:  + {w['name']}: {w['text']}" for w in rows["work"]]

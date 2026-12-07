@@ -15,9 +15,10 @@ the app adds an API the page uses when served from here:
     POST /api/add/preview       {"text"}: what the local AI understood (topics, work, tasks, skip); nothing saved
     POST /api/add               {"rows"}: checks the rows again, appends them to interests.xlsx (backup first) and,
                                 when something new was added, starts a paper search with the updated interests
-    GET  /api/settings/download the current interests.xlsx (topics, work, tasks, skip words), to fill in
-    POST /api/settings/upload   a filled copy (raw .xlsx body): checked like the real file; NEW rows are added,
-                                rows deleted or changed in the copy are left as they are in the real file
+    GET  /api/settings          editable settings for the Edit Work modal (work, topics, tasks, skip)
+    PUT  /api/settings          replace those settings from the modal (backup first; optional scan)
+    GET  /api/settings/download the current interests.xlsx (kept for backup / offline edits)
+    POST /api/settings/upload   a filled copy (raw .xlsx body): NEW rows are added; kept for compatibility
     POST /api/ask               {"text"}: the AGENT answers one question with papers (searches, the AI checks the
                                 results and decides the next step); nothing is saved to the settings
     GET  /api/health            the latest run report (papers, AI notes, warnings)
@@ -208,6 +209,37 @@ def api_add(r: Rows):
     searching = bool(n) and start_scan()   # something new: search papers with it; otherwise keep the page
     return {"added": n, "already_there": added["already there"], "searching": searching,
             "scan_busy": bool(n) and not searching}
+
+
+@app.get("/api/settings")
+def api_settings_get():
+    """Editable team settings for the Edit Work modal (Our work, Topics, Tasks, Skip)."""
+    try:
+        return prospector.editable_settings()
+    except ValueError as e:
+        raise HTTPException(404 if "missing" in str(e).lower() else 400, str(e))
+
+
+class SettingsEdit(BaseModel):
+    topics: list = Field(default_factory=list)
+    work: list = Field(default_factory=list)
+    tasks: list = Field(default_factory=list)
+    skip: list = Field(default_factory=list)
+    scan: bool = False   # optional: start a paper search after a successful save
+
+
+@app.put("/api/settings")
+def api_settings_put(body: SettingsEdit):
+    """Replace editable settings from the Edit Work modal. Always backs up first."""
+    with _lock:
+        try:
+            saved = prospector.save_editable_settings({
+                "topics": body.topics, "work": body.work, "tasks": body.tasks, "skip": body.skip,
+            })
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    searching = bool(body.scan) and start_scan()
+    return {**saved, "searching": searching, "scan_busy": bool(body.scan) and not searching}
 
 
 @app.get("/api/settings/download")

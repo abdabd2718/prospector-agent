@@ -336,6 +336,36 @@ class TestWebApp(Sandbox):
         r = self.client.post("/api/add", json={"rows": {"topics": [], "work": [], "tasks": [], "skip": []}})
         self.assertEqual(r.status_code, 400)
 
+    def test_edit_work_get_and_put_settings(self):
+        self.settings_file()
+        got = self.client.get("/api/settings")
+        self.assertEqual(got.status_code, 200, got.text)
+        data = got.json()
+        self.assertIn("agent", [t["topic"] for t in data["topics"]])
+        self.assertTrue(data["work"])
+        data["work"].append({"name": "Fee tables", "text": "Cleaning OCR output from fee tables in client PDFs.",
+                             "group": data["groups"][0]})
+        data["topics"] = [t for t in data["topics"] if t["topic"] != "agent"] + [
+            {"topic": "invoice matching", "importance": "High", "find_ai": "Yes", "group": ""}]
+        data["skip"].append("robotics")
+        started, saved = [], self.web.start_scan
+        self.web.start_scan = lambda: started.append(1) or True
+        try:
+            bad = self.client.put("/api/settings", json={**data, "topics": [
+                {"topic": "only", "importance": "Medium", "find_ai": "No", "group": ""}]})
+            self.assertEqual(bad.status_code, 400)   # need at least one Yes for AI papers
+            r = self.client.put("/api/settings", json={**data, "scan": True})
+        finally:
+            self.web.start_scan = saved
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["searching"])
+        self.assertEqual(len(started), 1)
+        cfg = P.load_config()
+        self.assertNotIn("agent", cfg["interests"])
+        self.assertEqual(cfg["interests"]["invoice matching"], 3)
+        self.assertIn("robotics", cfg["exclude"])
+        self.assertTrue(any(w["name"] == "Fee tables" for w in cfg["work"]))
+
     def edited_copy(self, edit):
         r = self.client.get("/api/settings/download")
         self.assertTrue(r.content.startswith(b"PK"))
